@@ -27,6 +27,11 @@ export async function registerRoutes(
   registerImageRoutes(app);
   registerObjectStorageRoutes(app);
 
+  // Cleanup expired notes periodically (e.g., every hour)
+  setInterval(() => {
+    storage.cleanupExpiredNotes().catch(err => console.error("Failed to cleanup expired notes:", err));
+  }, 60 * 60 * 1000);
+
   // === NOTES ROUTES ===
   app.get(api.notes.list.path, isAuthenticated, async (req: any, res) => {
     const userId = req.user.claims.sub;
@@ -36,7 +41,23 @@ export async function registerRoutes(
       categoryId: req.query.categoryId ? Number(req.query.categoryId) : undefined,
       isFavorite: req.query.isFavorite === "true",
     };
-    const notes = await storage.getNotes(userId, query);
+    
+    let notes = await storage.getNotes(userId, query);
+
+    // Auto-seed for new users if no notes exist and no filters applied
+    if (notes.length === 0 && !query.search && !query.isDeleted && !query.categoryId && !query.isFavorite) {
+      const welcomeNote = await storage.createNote(userId, {
+        title: "Welcome to your Notes App! 📝",
+        content: "This is your first note. You can edit it, delete it, or create new ones.\n\nTry features like:\n- Setting priority levels\n- Organizing with categories\n- Using AI to enhance your notes\n- Attaching files\n\nEnjoy!",
+        priority: "medium",
+        isFavorite: true,
+        isDeleted: false,
+        preferredMaterials: [],
+        links: []
+      });
+      notes = [welcomeNote];
+    }
+
     res.json(notes);
   });
 

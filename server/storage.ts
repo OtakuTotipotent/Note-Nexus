@@ -5,7 +5,7 @@ import {
   type CreateCategoryRequest, type CreateAttachmentRequest,
   type Note, type Category, type Attachment
 } from "@shared/schema";
-import { eq, and, gt, desc } from "drizzle-orm";
+import { eq, and, gt, desc, lt } from "drizzle-orm";
 
 export interface IStorage {
   // Notes
@@ -26,6 +26,9 @@ export interface IStorage {
 
   // Stats
   getStats(userId: string): Promise<{ totalNotes: number; deletedNotes: number; importantNotes: number }>;
+  
+  // Cleanup
+  cleanupExpiredNotes(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -114,6 +117,20 @@ export class DatabaseStorage implements IStorage {
       deletedNotes: allNotes.filter(n => n.isDeleted).length,
       importantNotes: allNotes.filter(n => !n.isDeleted && n.priority === 'high').length,
     };
+  }
+
+  async cleanupExpiredNotes(): Promise<void> {
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    
+    await db.delete(notes)
+      .where(and(
+        eq(notes.isDeleted, true),
+        // isNotNull is not directly exported by drizzle-orm in some versions, but we can check deletedAt is not null
+        // actually isNotNull is available in drizzle-orm. Let's make sure to import it or use sql`... IS NOT NULL`
+        // simplest is just lt(deletedAt, thirtyDaysAgo) which implies it's not null and is a valid date
+        lt(notes.deletedAt, thirtyDaysAgo)
+      ));
   }
 }
 
